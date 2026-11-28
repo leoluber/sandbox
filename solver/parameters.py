@@ -17,11 +17,25 @@ SHAPE_RATIO = 1.5  # an edge counts as "longer" if it is at least 1.5 x the next
 
 
 def shape_class(edges: np.ndarray) -> np.ndarray:
-    """Sorted edges (..., 3) -> shape index into SHAPES (...,):
-    plate if d2 / d1 >= 1.5, rod if d2 / d1 < 1.5 and d3 / d2 >= 1.5, cube otherwise."""
-    plate = edges[..., 1] / edges[..., 0] >= SHAPE_RATIO
-    rod = ~plate & (edges[..., 2] / edges[..., 1] >= SHAPE_RATIO)
-    return np.where(plate, 2, np.where(rod, 1, 0))
+    """Sorted edges (..., 3) -> shape index into SHAPES (...,), same rule as lz_projection:
+    cube if both ratios d2 / d1 and d3 / d2 are below 1.5; otherwise plate if d2 / d1 is the
+    larger ratio (one thin edge), rod if d3 / d2 is (one long edge)."""
+    low, high = edges[..., 1] / edges[..., 0], edges[..., 2] / edges[..., 1]
+    cube = np.maximum(low, high) < SHAPE_RATIO
+    return np.where(cube, 0, np.where(low >= high, 2, 1))
+
+
+def lz_projection(edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Sorted edges (..., 3) -> (L, z), the 2D projection of the (L, z) plots.
+
+    z is the odd edge out: the thin edge of a plate-like mode, the long edge of a rod-like one
+    (whichever gap, ln(d2/d1) or ln(d3/d2), is larger). L is the geometric mean of the other two.
+    Plates land at small z / large L, rods at large z / small L, cubes near L = z.
+    """
+    plate_like = edges[..., 1] / edges[..., 0] >= edges[..., 2] / edges[..., 1]
+    z = np.where(plate_like, edges[..., 0], edges[..., 2])
+    L = np.where(plate_like, np.sqrt(edges[..., 1] * edges[..., 2]), np.sqrt(edges[..., 0] * edges[..., 1]))
+    return L, z
 
 
 def sort_edges(theta: np.ndarray) -> np.ndarray:

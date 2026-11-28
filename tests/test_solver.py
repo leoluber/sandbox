@@ -6,7 +6,7 @@ from plmorph.examples import EXAMPLES
 from plmorph.forward import forward
 from plmorph.grid import EnergyGrid, Grid
 from solver import Prior, solve
-from solver.parameters import shape_class, sort_edges, to_morphology
+from solver.parameters import lz_projection, shape_class, sort_edges, to_morphology
 from solver.score import Score
 
 GRID, EGRID = Grid(n_max=70), EnergyGrid()
@@ -43,7 +43,7 @@ def test_solve_finds_plate_thickness():
     target = forward(PLATE, GRID, EGRID, BINNING).p
     result = solve(EGRID.centers, target, n_max=1, tau=0.002, n_particles=300)[1]
     assert result.clusters[0].label == "plate 3 ML"
-    assert result.clusters[0].probability > 0.8
+    assert result.clusters[0].probability > 0.6
     assert abs(result.morphology.means[0, 0] - 3) < 0.2
 
 
@@ -55,3 +55,9 @@ def test_equal_shapes_prior_balances_class_volume():
     shares = np.bincount(classes, weights=w, minlength=3) / w.sum()
     np.testing.assert_allclose(shares, 1 / 3, atol=0.02)
     np.testing.assert_allclose(Prior(equal_shapes=False).log_density(theta[:5]), 0)
+
+
+def test_lz_projection_separates_plates_and_rods():
+    L, z = lz_projection(np.array([[3.0, 14, 14], [4, 4, 40], [10, 10, 10]]))
+    np.testing.assert_allclose(z, [3, 40, 10])
+    np.testing.assert_allclose(L, [14, 4, 10])

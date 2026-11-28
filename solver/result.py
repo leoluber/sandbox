@@ -1,10 +1,10 @@
 """What the solver returns for one number of modes n.
 
 Posterior samples are grouped into solutions ("clusters") by a simple shape label per mode, from
-the sorted mean edges d1 <= d2 <= d3:
-    plate  d2 / d1 >= 1.5             label "plate 3 ML" (d1 rounded)
-    rod    d2 / d1 <  1.5, d3 / d2 >= 1.5    label "rod 3 ML"
-    cube   otherwise                   label "cube"
+the sorted mean edges d1 <= d2 <= d3 (rule: parameters.shape_class):
+    cube   d2 / d1 and d3 / d2 both < 1.5       label "cube"
+    plate  d2 / d1 the larger ratio             label "plate 3 ML" (d1 rounded)
+    rod    d3 / d2 the larger ratio             label "rod 3 ML" (d1 = cross-section edge)
 A cluster's probability is its share of the samples. Each cluster has its own median Morphology
 and 16-84 % ranges (Uncertainty).
 """
