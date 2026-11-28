@@ -14,16 +14,20 @@ from .grid import EnergyGrid
 class Binning:
     def __init__(self, E: np.ndarray, egrid: EnergyGrid):
         """E: transition energies on the morphology grid (eV), shape (n, n, n)."""
-        position = (E.ravel() - egrid.centers[0]) / egrid.de  # in units of bins
+        position = (E - egrid.centers[0]) / egrid.de  # in units of bins, shape (n, n, n)
         self.lo = np.floor(position).astype(int)
         self.frac = position - self.lo
         self.outside = (self.lo < 0) | (self.lo >= egrid.n_bins - 1)
         self.n_bins = egrid.n_bins
 
-    def apply(self, W: np.ndarray) -> np.ndarray:
-        """Weights on the morphology grid, shape (n, n, n) -> weights per energy bin, (n_bins,)."""
-        keep = ~self.outside
-        w, lo, frac = W.ravel()[keep], self.lo[keep], self.frac[keep]
+    def apply(self, W: np.ndarray, box: tuple = (slice(None),) * 3) -> np.ndarray:
+        """Weights on the morphology grid -> weights per energy bin, shape (n_bins,).
+
+        W has shape (n, n, n), or the shape of ``box`` (three slices) if only part of the
+        grid is given; points outside the box are then treated as zero (faster for narrow modes).
+        """
+        keep = ~self.outside[box]
+        w, lo, frac = W[keep], self.lo[box][keep], self.frac[box][keep]
         to_lower = np.bincount(lo, weights=w * (1 - frac), minlength=self.n_bins)
         to_upper = np.bincount(lo + 1, weights=w * frac, minlength=self.n_bins)
         return to_lower + to_upper

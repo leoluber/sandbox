@@ -36,11 +36,18 @@ class Morphology:
     def n_modes(self) -> int:
         return len(self.means)
 
+    def marginals(self, k: int, grid: Grid) -> list[np.ndarray]:
+        """The three 1D distributions [px, py, pz] of mode k on grid.axis, each sums to 1."""
+        n = grid.axis.astype(float)
+        out = []
+        for m, s in zip(self.means[k], self.sigmas[k]):
+            p = np.exp(-0.5 * ((n - m) / s) ** 2)
+            out.append(p / p.sum())
+        return out
+
     def mode(self, k: int, grid: Grid) -> np.ndarray:
         """Mode k on the grid, shape grid.shape, sums to 1 (weight not applied)."""
-        n = grid.axis.astype(float)
-        px, py, pz = (np.exp(-0.5 * ((n - m) / s) ** 2) for m, s in zip(self.means[k], self.sigmas[k]))
-        return np.einsum("i,j,l->ijl", px / px.sum(), py / py.sum(), pz / pz.sum())
+        return np.einsum("i,j,l->ijl", *self.marginals(k, grid))
 
     def density(self, grid: Grid) -> np.ndarray:
         """P(x, y, z) = sum_k weight_k * mode_k, shape grid.shape, sums to 1."""

@@ -27,6 +27,27 @@ binning = Binning(EnergyMap()(*grid.mesh()), egrid)   # built once
 res = forward(EXAMPLES["cube 10 nm"], grid, egrid, binning)   # res.p, res.components
 ```
 
+## Solver (`solver/`)
+
+One entry point: transition-energy distribution in, morphologies with uncertainties out.
+
+```python
+from solver import solve
+results = solve(energies, p, n_max=2)          # {n: SolverResult}
+results[1].morphology, results[1].uncertainty  # median Morphology of the most probable solution, 16-84 % ranges
+results[2].clusters                            # all solutions for n = 2 (label, probability, Morphology)
+```
+
+| File | Does |
+|---|---|
+| `solver/interface.py` | `solve()`: runs the sampler for n = 1 .. n_max, builds the results |
+| `solver/parameters.py` | per mode 6 numbers: log of the sorted edges d1 ≤ d2 ≤ d3, sigma / mean per edge |
+| `solver/prior.py` | `Prior`: a box in those numbers (edges 2–60 uc, sigma/mean 0.01–0.35) |
+| `solver/score.py` | `Score`: Wasserstein-1 between target and model p(E); mode weights by non-negative least squares |
+| `solver/sampler.py` | `smc()`: sequential Monte Carlo with tempering, log L = −W1 / tau |
+| `solver/result.py` | `SolverResult`, `Cluster`, `Uncertainty`, `Samples`; shape labels (plate / rod / cube) |
+| `solver_demo.py` | synthetic cases → `out/solver_cases.png`, `out/solver_population.png` (uses morphplot from the plotting sandbox) |
+
 ## Model and decisions
 
 - **Units:** edge lengths in unit cells (1 uc = 1 ML = 0.59 nm, CsPbBr₃; nm only inside the
@@ -41,7 +62,7 @@ res = forward(EXAMPLES["cube 10 nm"], grid, egrid, binning)   # res.p, res.compo
   Emission mapping, Stokes shift included.
 - **Forward:** p = Σ_k weight_k · Binning(mode_k), normalized to Σ p·dE = 1. Grid points whose energy
   falls outside the window are dropped (`Binning.outside`).
-- **Not in yet:** lineshape (σ₀ / GaLa), brightness B (= 1), the solver.
+- **Not in yet:** lineshape (σ₀ / GaLa), brightness B (= 1), TEM forward operator.
 - Absorption is not an observable.
 
 ## Running
