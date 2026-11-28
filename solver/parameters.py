@@ -12,6 +12,16 @@ import numpy as np
 from plmorph.morphology import Morphology
 
 PER_MODE = 6
+SHAPES = ("cube", "rod", "plate")
+SHAPE_RATIO = 1.5  # an edge counts as "longer" if it is at least 1.5 x the next shorter one
+
+
+def shape_class(edges: np.ndarray) -> np.ndarray:
+    """Sorted edges (..., 3) -> shape index into SHAPES (...,):
+    plate if d2 / d1 >= 1.5, rod if d2 / d1 < 1.5 and d3 / d2 >= 1.5, cube otherwise."""
+    plate = edges[..., 1] / edges[..., 0] >= SHAPE_RATIO
+    rod = ~plate & (edges[..., 2] / edges[..., 1] >= SHAPE_RATIO)
+    return np.where(plate, 2, np.where(rod, 1, 0))
 
 
 def sort_edges(theta: np.ndarray) -> np.ndarray:

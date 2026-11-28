@@ -6,7 +6,7 @@ from plmorph.examples import EXAMPLES
 from plmorph.forward import forward
 from plmorph.grid import EnergyGrid, Grid
 from solver import Prior, solve
-from solver.parameters import sort_edges, to_morphology
+from solver.parameters import shape_class, sort_edges, to_morphology
 from solver.score import Score
 
 GRID, EGRID = Grid(n_max=70), EnergyGrid()
@@ -47,9 +47,11 @@ def test_solve_finds_plate_thickness():
     assert abs(result.morphology.means[0, 0] - 3) < 0.2
 
 
-def test_isotropy_prior_penalizes_aspect_ratio():
-    cube = np.array([np.log(10)] * 3 + [0.1] * 3)
-    plate = np.array([np.log(3), np.log(14), np.log(15)] + [0.03, 0.15, 0.15])
-    lp = Prior(aspect_sigma=0.3).log_density(np.array([cube, plate]))
-    assert lp[0] == 0 and lp[1] < -10
-    np.testing.assert_allclose(Prior().log_density(np.array([cube, plate])), 0)
+def test_equal_shapes_prior_balances_class_volume():
+    prior = Prior()
+    theta = prior.sample(np.random.default_rng(1), 1, 100_000)
+    w = np.exp(prior.log_density(theta))
+    classes = shape_class(np.exp(theta[:, :3]))
+    shares = np.bincount(classes, weights=w, minlength=3) / w.sum()
+    np.testing.assert_allclose(shares, 1 / 3, atol=0.02)
+    np.testing.assert_allclose(Prior(equal_shapes=False).log_density(theta[:5]), 0)

@@ -3,7 +3,8 @@
   out/solver_cases.png       per case: target vs fitted p(E), and the sorted (d1, d2) map for n = 1, 2
   out/solver_population.png  true vs recovered single modes (morphplot.population_map)
   out/solver_cube_maps.png   error maps (every evaluated point) for cubes and one plate,
-                             flat prior vs isotropy prior
+                             flat box prior vs equal shape classes
+  out/solver_clusters.png    posterior samples coloured by cluster, cubes / plate / rods
 
 Plotting uses Leo's morphplot package (plotting sandbox). It is found via the MORPHPLOT_DIR
 environment variable, or next to this repo (../plotting).
@@ -103,9 +104,14 @@ def error_map(ax, result, truth, axes=(0, 1)):
     return sc
 
 
-def cube_maps_figure(aspect_sigma=0.3):
+PRIORS = {"flat box prior": Prior(equal_shapes=False), "equal shape classes": Prior()}
+ROD_CASES = {"rod 4x4x40 uc": Morphology(means=[[4, 4, 40]], sigmas=[[0.1, 0.1, 4]]),
+             "rod 6x6x30 uc": Morphology(means=[[6, 6, 30]], sigmas=[[0.1, 0.1, 3]])}
+
+
+def cube_maps_figure():
     keys = ["QD 6 nm", "cube 10 nm", "cube 15 nm", "jp201_72h"]
-    priors = {"flat prior": Prior(), f"isotropy prior (s = {aspect_sigma})": Prior(aspect_sigma=aspect_sigma)}
+    priors = PRIORS
     fig, axes = plt.subplots(len(keys), 4, figsize=(12, 3 * len(keys)), gridspec_kw=dict(wspace=0.4, hspace=0.45))
     for row, key in zip(axes, keys):
         truth = EXAMPLES[key][0]
@@ -116,6 +122,40 @@ def cube_maps_figure(aspect_sigma=0.3):
             error_map(row[2 * col + 1], result, truth, (0, 2))
             row[2 * col].set_title(f"{key}, {name}", fontsize=7, loc="left")
     st.mini_colorbar(axes[0, 3], sc, [0.1, 1, 10], "W1 (meV)", loc=(0.05, 0.92, 0.35, 0.022))
+    return fig
+
+
+def cluster_panel(ax, result, truth, axes=(0, 1)):
+    """Posterior samples in the sorted projection, coloured by cluster (top 4, rest grey)."""
+    d = result.samples.means[:, 0] * UC_NM
+    top = [c.label for c in result.clusters[:4]]
+    for label, color in zip(top + ["other"], st.POP_COLORS[:len(top)] + [st.GREY]):
+        s = np.isin(result.samples.labels, top, invert=True) if label == "other" else result.samples.labels == label
+        if s.any():
+            share = s.mean()
+            ax.scatter(d[s, axes[0]], d[s, axes[1]], s=4, color=color, alpha=0.5, lw=0, rasterized=True,
+                       label=f"{share:.2f}  {label}")
+    true_edges = np.sort(truth.means[0]) * UC_NM
+    ax.scatter(true_edges[axes[0]], true_edges[axes[1]], marker="x", s=30, color=st.INK, lw=1.2, zorder=3)
+    ax.plot([1, 40], [1, 40], color=st.GREY, lw=0.5, ls=(0, (4, 3)))
+    ax.set_xscale("log"); ax.set_yscale("log"); ax.set_xlim(1, 40); ax.set_ylim(1, 40)
+    ax.set_xlabel(f"d{axes[0] + 1} (nm)"); ax.set_ylabel(f"d{axes[1] + 1} (nm)")
+
+
+def cluster_figure(tau=0.010):
+    cases = {"QD 6 nm": EXAMPLES["QD 6 nm"][0], "cube 10 nm": EXAMPLES["cube 10 nm"][0],
+             "3 ML plate (jp201_72h)": EXAMPLES["jp201_72h"][0], **ROD_CASES}
+    fig, axes = plt.subplots(len(cases), 4, figsize=(12, 3 * len(cases)), gridspec_kw=dict(wspace=0.4, hspace=0.5))
+    for row, (name, truth) in zip(axes, cases.items()):
+        target = forward(truth, GRID, EGRID, BINNING).p
+        for col, (prior_name, prior) in enumerate(PRIORS.items()):
+            result = solve(E, target, n_max=1, tau=tau, n_particles=1000, prior=prior)[1]
+            cluster_panel(row[2 * col], result, truth, (0, 1))
+            cluster_panel(row[2 * col + 1], result, truth, (0, 2))
+            row[2 * col].set_title(f"{name}, {prior_name}", fontsize=7, loc="left")
+            row[2 * col + 1].legend(loc="lower right", fontsize=5.5, handletextpad=0.2, markerscale=2)
+    fig.suptitle(f"Posterior samples coloured by cluster (tau = {tau * 1e3:.0f} meV), truth as x", x=0.1, y=0.91, ha="left",
+                 fontsize=8)
     return fig
 
 
@@ -156,4 +196,5 @@ if __name__ == "__main__":
     cases_figure().savefig("out/solver_cases.png")
     population_figure().savefig("out/solver_population.png")
     cube_maps_figure().savefig("out/solver_cube_maps.png")
-    print("saved out/solver_cases.png, out/solver_population.png, out/solver_cube_maps.png")
+    cluster_figure().savefig("out/solver_clusters.png")
+    print("saved out/solver_cases.png, out/solver_population.png, out/solver_cube_maps.png, out/solver_clusters.png")

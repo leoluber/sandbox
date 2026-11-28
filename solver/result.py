@@ -15,7 +15,7 @@ import numpy as np
 
 from plmorph.morphology import Morphology
 
-SHAPE_RATIO = 1.5
+from .parameters import SHAPES, shape_class
 
 
 @dataclass
@@ -76,11 +76,8 @@ class SolverResult:
 
 def mode_label(d: np.ndarray) -> str:
     """Shape label of one mode from its sorted mean edges d = (d1, d2, d3) in uc."""
-    if d[1] / d[0] >= SHAPE_RATIO:
-        return f"plate {round(d[0])} ML"
-    if d[2] / d[1] >= SHAPE_RATIO:
-        return f"rod {round(d[0])} ML"
-    return "cube"
+    shape = SHAPES[int(shape_class(d))]
+    return shape if shape == "cube" else f"{shape} {round(d[0])} ML"
 
 
 def _summary(means, sigmas, weights) -> tuple[Morphology, Uncertainty]:
