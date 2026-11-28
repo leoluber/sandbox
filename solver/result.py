@@ -48,6 +48,13 @@ class Samples:
 
 
 @dataclass
+class Explored:
+    """Every point the sampler evaluated (not only the final samples): the error map."""
+    means: np.ndarray       # (M, n, 3) sorted edges, uc
+    w1: np.ndarray          # (M,) Wasserstein-1 distance to the target, eV
+
+
+@dataclass
 class SolverResult:
     n_modes: int
     clusters: list[Cluster]  # most probable first
@@ -55,6 +62,7 @@ class SolverResult:
     best_w1: float           # eV
     log_evidence: float      # compare between n (higher = better supported)
     samples: Samples
+    explored: Explored
 
     @property
     def morphology(self) -> Morphology:
@@ -82,7 +90,7 @@ def _summary(means, sigmas, weights) -> tuple[Morphology, Uncertainty]:
     return morph, unc
 
 
-def build_result(samples: Samples, log_evidence: float) -> SolverResult:
+def build_result(samples: Samples, explored: Explored, log_evidence: float) -> SolverResult:
     clusters = []
     for label in set(samples.labels):
         s = samples.labels == label
@@ -91,4 +99,4 @@ def build_result(samples: Samples, log_evidence: float) -> SolverResult:
     clusters.sort(key=lambda c: -c.probability)
     i = int(np.argmin(samples.w1))
     best = Morphology(means=samples.means[i], sigmas=samples.sigmas[i], weights=samples.weights[i])
-    return SolverResult(samples.means.shape[1], clusters, best, float(samples.w1[i]), log_evidence, samples)
+    return SolverResult(samples.means.shape[1], clusters, best, float(samples.w1[i]), log_evidence, samples, explored)

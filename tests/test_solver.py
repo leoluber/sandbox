@@ -45,3 +45,11 @@ def test_solve_finds_plate_thickness():
     assert result.clusters[0].label == "plate 3 ML"
     assert result.clusters[0].probability > 0.8
     assert abs(result.morphology.means[0, 0] - 3) < 0.2
+
+
+def test_isotropy_prior_penalizes_aspect_ratio():
+    cube = np.array([np.log(10)] * 3 + [0.1] * 3)
+    plate = np.array([np.log(3), np.log(14), np.log(15)] + [0.03, 0.15, 0.15])
+    lp = Prior(aspect_sigma=0.3).log_density(np.array([cube, plate]))
+    assert lp[0] == 0 and lp[1] < -10
+    np.testing.assert_allclose(Prior().log_density(np.array([cube, plate])), 0)

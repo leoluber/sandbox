@@ -17,7 +17,7 @@ from plmorph.grid import EnergyGrid, Grid
 
 from .parameters import to_morphology
 from .prior import Prior
-from .result import Samples, SolverResult, build_result, mode_label
+from .result import Explored, Samples, SolverResult, build_result, mode_label
 from .sampler import smc
 from .score import Score
 
@@ -32,8 +32,16 @@ def solve(energies: np.ndarray, p: np.ndarray, n_max: int = 3, prior: Prior = Pr
     rng = np.random.default_rng(seed)
     results = {}
     for n in range(1, n_max + 1):
-        theta, _, log_evidence = smc(lambda t: -score(t)[0] / tau, prior, n, rng, n_particles)
-        results[n] = build_result(_to_samples(theta, score, energy_map), log_evidence)
+        explored_theta, explored_w1 = [], []          # every evaluated point, for the error map
+
+        def log_likelihood(t):
+            w1 = score(t)[0]
+            explored_theta.append(t); explored_w1.append(w1)
+            return -w1 / tau
+
+        theta, _, log_evidence = smc(log_likelihood, prior, n, rng, n_particles)
+        explored = Explored(np.exp(np.array(explored_theta).reshape(-1, n, 2, 3)[:, :, 0]), np.array(explored_w1))
+        results[n] = build_result(_to_samples(theta, score, energy_map), explored, log_evidence)
     return results
 
 

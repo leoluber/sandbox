@@ -2,6 +2,8 @@
 
   out/solver_cases.png       per case: target vs fitted p(E), and the sorted (d1, d2) map for n = 1, 2
   out/solver_population.png  true vs recovered single modes (morphplot.population_map)
+  out/solver_cube_maps.png   error maps (every evaluated point) for cubes and one plate,
+                             flat prior vs isotropy prior
 
 Plotting uses Leo's morphplot package (plotting sandbox). It is found via the MORPHPLOT_DIR
 environment variable, or next to this repo (../plotting).
@@ -22,7 +24,7 @@ from plmorph.examples import EXAMPLES, UC_NM
 from plmorph.forward import forward
 from plmorph.grid import EnergyGrid, Grid
 from plmorph.morphology import Morphology
-from solver import solve
+from solver import Prior, solve
 
 sys.path.insert(0, os.environ.get("MORPHPLOT_DIR", str(Path(__file__).resolve().parents[1] / "plotting")))
 from morphplot import plots, style as st  # noqa: E402
@@ -80,6 +82,43 @@ def map_panel(ax, truth, result):
     return sc
 
 
+def error_map(ax, result, truth, axes=(0, 1)):
+    """Every evaluated mode in the sorted projection (d_i, d_j), coloured by W1 (dark = low error);
+    the final posterior samples as small white dots, truth as a cross."""
+    d = result.explored.means[:, 0] * UC_NM
+    w1 = result.explored.w1 * 1e3
+    order = np.argsort(-w1)                      # low error drawn last (on top)
+    sc = ax.scatter(d[order, axes[0]], d[order, axes[1]], c=np.clip(w1[order], 0.1, 30), cmap=ERROR_CMAP,
+                    norm=LogNorm(0.1, 30), s=2, alpha=0.4, lw=0, rasterized=True)
+    post = result.samples.means[:, 0] * UC_NM
+    ax.scatter(post[:, axes[0]], post[:, axes[1]], s=1, color="white", alpha=0.6, lw=0, rasterized=True)
+    true_edges = np.sort(truth.means[0]) * UC_NM
+    ax.scatter(true_edges[axes[0]], true_edges[axes[1]], marker="x", s=30, color=st.PINK, lw=1.2, zorder=3)
+    ax.plot([1, 40], [1, 40], color=st.GREY, lw=0.5, ls=(0, (4, 3)))
+    ax.set_xscale("log"); ax.set_yscale("log"); ax.set_xlim(1, 40); ax.set_ylim(1, 40)
+    ax.set_xlabel(f"d{axes[0] + 1} (nm)"); ax.set_ylabel(f"d{axes[1] + 1} (nm)")
+    c = result.clusters[0]
+    ax.text(0.97, 0.03, f"{c.probability:.2f}  {c.label}\nlog Z = {result.log_evidence:.1f}", transform=ax.transAxes,
+            ha="right", va="bottom", fontsize=5.5)
+    return sc
+
+
+def cube_maps_figure(aspect_sigma=0.3):
+    keys = ["QD 6 nm", "cube 10 nm", "cube 15 nm", "jp201_72h"]
+    priors = {"flat prior": Prior(), f"isotropy prior (s = {aspect_sigma})": Prior(aspect_sigma=aspect_sigma)}
+    fig, axes = plt.subplots(len(keys), 4, figsize=(12, 3 * len(keys)), gridspec_kw=dict(wspace=0.4, hspace=0.45))
+    for row, key in zip(axes, keys):
+        truth = EXAMPLES[key][0]
+        target = forward(truth, GRID, EGRID, BINNING).p
+        for col, (name, prior) in enumerate(priors.items()):
+            result = solve(E, target, n_max=1, tau=TAU, n_particles=1000, prior=prior)[1]
+            sc = error_map(row[2 * col], result, truth, (0, 1))
+            error_map(row[2 * col + 1], result, truth, (0, 2))
+            row[2 * col].set_title(f"{key}, {name}", fontsize=7, loc="left")
+    st.mini_colorbar(axes[0, 3], sc, [0.1, 1, 10], "W1 (meV)", loc=(0.05, 0.92, 0.35, 0.022))
+    return fig
+
+
 def cases_figure():
     fig, axes = plt.subplots(len(CASES), 3, figsize=(10, 3.2 * len(CASES)), gridspec_kw=dict(wspace=0.35, hspace=0.5))
     for row, (name, truth) in zip(axes, CASES.items()):
@@ -116,4 +155,5 @@ if __name__ == "__main__":
     Path("out").mkdir(exist_ok=True)
     cases_figure().savefig("out/solver_cases.png")
     population_figure().savefig("out/solver_population.png")
-    print("saved out/solver_cases.png, out/solver_population.png")
+    cube_maps_figure().savefig("out/solver_cube_maps.png")
+    print("saved out/solver_cases.png, out/solver_population.png, out/solver_cube_maps.png")
