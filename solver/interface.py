@@ -1,6 +1,7 @@
-"""The one entry point: transition-energy distribution in, morphologies with uncertainties out.
+"""The one entry point: transition-energy distribution (or PL) in, morphologies with uncertainties out.
 
-    results = solve(energies, p, n_max=2)
+    results = solve(energies, p, n_max=2)                 # p: transition-energy distribution
+    results = solve(energies, pl, kernel=kernel)          # pl: measured PL, kernel: lineshape.ThermalKernel
     results[1].morphology      # Morphology (median of the most probable solution, n = 1)
     results[1].uncertainty     # 16-84 % ranges
     results[2].clusters        # all solutions for n = 2 with probabilities
@@ -14,6 +15,7 @@ import numpy as np
 from plmorph.binning import Binning
 from plmorph.energy_map import EnergyMap
 from plmorph.grid import EnergyGrid, Grid
+from plmorph.lineshape import ThermalKernel
 
 from .parameters import to_morphology
 from .prior import Prior
@@ -24,11 +26,11 @@ from .score import Score
 
 def solve(energies: np.ndarray, p: np.ndarray, n_max: int = 3, prior: Prior = Prior(), tau: float = 0.010,
           n_particles: int = 400, seed: int = 0, grid: Grid = Grid(n_max=70),
-          energy_map: EnergyMap = EnergyMap()) -> dict[int, SolverResult]:
-    """energies (eV), p: transition-energy distribution (any scale).
-    tau (eV): score tolerance, ~ the map error. Returns {n: SolverResult} for n = 1 .. n_max."""
+          energy_map: EnergyMap = EnergyMap(), kernel: ThermalKernel | None = None) -> dict[int, SolverResult]:
+    """energies (eV), p: transition-energy distribution, or the PL if a thermal kernel is given
+    (any scale). tau (eV): score tolerance, ~ the map error. Returns {n: SolverResult}, n = 1 .. n_max."""
     egrid = EnergyGrid()
-    score = Score(energies, p, grid, egrid, Binning(energy_map(*grid.mesh()), egrid))
+    score = Score(energies, p, grid, egrid, Binning(energy_map(*grid.mesh()), egrid), kernel)
     rng = np.random.default_rng(seed)
     results = {}
     for n in range(1, n_max + 1):

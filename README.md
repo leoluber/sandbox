@@ -17,7 +17,8 @@ Morphology ──► P(x,y,z) ──► E(x,y,z) ──► Binning ──► p(E
 | `plmorph/morphology.py` | `Morphology` | K modes (means, sigmas, weights) → P on the grid |
 | `plmorph/energy_map.py` | `EnergyMap` | E(x, y, z) in eV, E_map v1 |
 | `plmorph/binning.py` | `Binning` | grid weights → energy bins (linear interpolation between two bins) |
-| `plmorph/forward.py` | `forward()` | morphology → p(E), plus one component per mode |
+| `plmorph/forward.py` | `forward()` | morphology → p(E), plus one component per mode; with a kernel also PL(E) |
+| `plmorph/lineshape.py` | `ThermalKernel`, `fit_tails` | thermal kernel = GaLa with σ = σ₀ and fitted tails (leoluber/gala); PL = p(E) ⊗ kernel |
 | `plmorph/examples.py` | `EXAMPLES` | 18 single modes from reported CsPbBr₃ sizes |
 | `proof_of_concept.py` | script | examples → p(E), PL, peak/FWHM, local identifiability → `out/proof_of_concept.png` |
 
@@ -62,7 +63,8 @@ results[2].clusters                            # all solutions for n = 2 (label,
   Emission mapping, Stokes shift included.
 - **Forward:** p = Σ_k weight_k · Binning(mode_k), normalized to Σ p·dE = 1. Grid points whose energy
   falls outside the window are dropped (`Binning.outside`).
-- **Not in yet:** lineshape (σ₀ / GaLa), brightness B (= 1), TEM forward operator.
+- **Lineshape:** PL = p(E) ⊗ K, K = Gaussian(σ₀ = 14.7 meV) ⊗ asymmetric Laplace(w_l, w_h); tails from an initial single-GaLa fit of the measured PL. The solver can fit the PL directly (`solve(..., kernel=K)`), so p(E) is not forced to be Gaussian.
+- **Not in yet:** brightness B (= 1), TEM forward operator.
 - Absorption is not an observable.
 
 ## Running

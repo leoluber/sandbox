@@ -1,8 +1,9 @@
-"""First real-data check: five cube samples (Gaussian transition-energy distributions from
-MultiGaLa, TEM mean edge and std by hand, data/confinement_data.csv).
+"""Real-data check: five cube samples, measured PL (data/pl, wavelength in nm; third column =
+normalized, background-corrected), TEM mean edge and std by hand (data/confinement_data.csv).
 
-Per sample: measured p(E), p(E) predicted from the TEM size (forward pass), and the solver fit
-(n = 1, blind: TEM not used). Last panel: solver vs TEM size, with 16-84 % ranges.
+Per sample: an initial single-GaLa fit gives the tails -> thermal kernel (sigma0 = 14.7 meV);
+the solver fits the PL directly (forward pass + kernel, n = 1, blind: TEM not used).
+Panels: measured PL, PL predicted from the TEM size, solver fit. Last panel: solver vs TEM size.
 Run:  python real_cubes.py      -> out/real_cubes.png (uses morphplot, see solver_demo.py)
 """
 
@@ -19,6 +20,7 @@ from plmorph.energy_map import EnergyMap
 from plmorph.examples import UC_NM, cube
 from plmorph.forward import forward
 from plmorph.grid import EnergyGrid, Grid
+from plmorph.lineshape import fit_tails
 from solver import solve
 
 sys.path.insert(0, os.environ.get("MORPHPLOT_DIR", str(Path(__file__).resolve().parents[1] / "plotting")))
@@ -28,6 +30,15 @@ GRID, EGRID = Grid(n_max=70), EnergyGrid()
 BINNING = Binning(EnergyMap()(*GRID.mesh()), EGRID)
 E = EGRID.centers
 TAU = 0.010
+HC = 1239.841984  # eV nm
+
+
+def load_pl(sample):
+    """Measured PL on an energy axis (Jacobian lambda^2 / hc, as in leoluber/gala), ascending."""
+    d = np.loadtxt(f"data/pl/{sample}.txt", delimiter=",")
+    wl, intensity = d[:, 0], d[:, 2]
+    return (HC / wl)[::-1], (intensity * wl ** 2 / HC)[::-1]
+
 
 tem = {r["sample_id"]: (float(r["mean(nm)"]), float(r["std(nm)"]))
        for r in csv.DictReader(open("data/confinement_data.csv"), delimiter=";")}
@@ -36,11 +47,12 @@ st.use()
 fig, axes = plt.subplots(2, 3, figsize=(10.5, 6.5), gridspec_kw=dict(wspace=0.3, hspace=0.5))
 sizes = []
 for ax, (sample, (mean_nm, std_nm)) in zip(axes.flat, sorted(tem.items(), key=lambda s: s[1][0])):
-    data = np.loadtxt(f"data/{sample}_results.csv", delimiter=",", skiprows=1)
-    measured = np.interp(E, data[:, 0], data[:, 1])
-    predicted = forward(cube(mean_nm, std_nm), GRID, EGRID, BINNING).p
-    result = solve(data[:, 0], data[:, 1], n_max=1, tau=TAU, n_particles=1000)[1]
-    fit = forward(result.best, GRID, EGRID, BINNING).p
+    energies, intensity = load_pl(sample)
+    kernel, _ = fit_tails(energies, intensity)
+    measured = np.interp(E, energies, intensity, left=0, right=0)
+    predicted = forward(cube(mean_nm, std_nm), GRID, EGRID, BINNING, kernel).pl
+    result = solve(energies, intensity, n_max=1, tau=TAU, n_particles=1000, kernel=kernel)[1]
+    fit = forward(result.best, GRID, EGRID, BINNING, kernel).pl
 
     ax.fill_between(E, measured / measured.max(), color=st.LIGHT, lw=0, label="measured")
     ax.plot(E, predicted / predicted.max(), color=st.PINK, lw=0.8, label=f"from TEM ({mean_nm} ± {std_nm} nm)")

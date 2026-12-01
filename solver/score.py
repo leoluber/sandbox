@@ -1,4 +1,4 @@
-"""How well a parameter vector explains the target energy distribution.
+"""How well a parameter vector explains the target (energy distribution, or PL with a kernel).
 
 For each mode: Morphology marginals -> binning -> its own energy distribution c_k(E).
 Mode weights are not sampled: for fixed shapes the mixture is linear, F = sum_k w_k F_k
@@ -11,6 +11,7 @@ from scipy.optimize import nnls
 
 from plmorph.binning import Binning
 from plmorph.grid import EnergyGrid, Grid
+from plmorph.lineshape import ThermalKernel
 
 from .parameters import to_morphology
 
@@ -18,11 +19,14 @@ CUTOFF = 1e-6  # marginal values below CUTOFF * max are ignored (keeps the binni
 
 
 class Score:
-    def __init__(self, energies: np.ndarray, p: np.ndarray, grid: Grid, egrid: EnergyGrid, binning: Binning):
-        """energies (eV), p: target transition-energy distribution, any energy axis and scale."""
+    def __init__(self, energies: np.ndarray, p: np.ndarray, grid: Grid, egrid: EnergyGrid, binning: Binning,
+                 kernel: ThermalKernel | None = None):
+        """energies (eV), p: target, any energy axis and scale. Without kernel the target is the
+        transition-energy distribution; with a thermal kernel it is the PL spectrum, and every
+        mode's p(E) is convolved with the kernel before comparing."""
         target = np.interp(egrid.centers, energies, p, left=0, right=0)
         self.F_target = np.cumsum(target) / target.sum()
-        self.grid, self.egrid, self.binning = grid, egrid, binning
+        self.grid, self.egrid, self.binning, self.kernel = grid, egrid, binning, kernel
 
     def mode_cdfs(self, theta: np.ndarray) -> np.ndarray | None:
         """Cumulative energy distribution of every mode, shape (n, n_bins).
@@ -36,6 +40,8 @@ class Score:
             c = self.binning.apply(np.einsum("i,j,l->ijl", px, py, pz), box)
             if c.sum() < 0.5:
                 return None
+            if self.kernel is not None:
+                c = self.kernel.apply(c, self.egrid)
             cdfs.append(np.cumsum(c) / c.sum())
         return np.array(cdfs)
 
