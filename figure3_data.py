@@ -2,12 +2,13 @@
 plotting sandbox: morphplot/inverse.py and fig3.py there).
 
 Cases
-  real   real cube sample NHB9 (MultiGaLa Gaussian component + TEM mean/std), blind, n = 1
+  real   real cube sample NHB9: measured PL fitted with the thermal kernel (blind, n = 1);
+         also stored: its MultiGaLa Gaussian component, TEM mean/std and a crop of a TEM image
   mix    the Figure 2 ensemble (cubes 8.9 nm + 3/4 ML NPLs, morphplot.model), p(E) as in
          Figure 2e, solved for n = 1..3
   sweep  single synthetic modes (cubes, own plates, a rod): truth vs solved
   ruler  size sweeps (cubes: geometric mean edge; 3 ML plates: effective lateral size): solved vs true
-  cubes  all five real cube samples: solver vs TEM
+  cubes  all five real cube samples (measured PL + thermal kernel): solver vs TEM
 
 Run:  python figure3_data.py      (~5 min)
 """
@@ -18,12 +19,14 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from plmorph.binning import Binning
 from plmorph.energy_map import EnergyMap
 from plmorph.examples import EXAMPLES, UC_NM
 from plmorph.forward import forward
 from plmorph.grid import EnergyGrid, Grid
+from plmorph.lineshape import fit_tails
 from plmorph.morphology import Morphology
 from solver import solve
 from solver.parameters import SHAPES, lz_projection, shape_class
@@ -35,7 +38,15 @@ GRID, EGRID = Grid(n_max=70), EnergyGrid()
 BINNING = Binning(EnergyMap()(*GRID.mesh()), EGRID)
 E = EGRID.centers
 N_PARTICLES = 1000
+HC = 1239.841984  # eV nm
 out = {"E": E, "grid_uc": GRID.axis}
+
+
+def load_pl(sample):
+    """Measured PL on an energy axis (Jacobian lambda^2 / hc, as in leoluber/gala), ascending."""
+    d = np.loadtxt(f"data/pl/{sample}.txt", delimiter=",")
+    wl, intensity = d[:, 0], d[:, 2]
+    return (HC / wl)[::-1], (intensity * wl ** 2 / HC)[::-1]
 
 
 def w1(energies, target, p_model):
@@ -44,8 +55,9 @@ def w1(energies, target, p_model):
     return float(np.abs(F_t / F_t[-1] - np.cumsum(p_model) / p_model.sum()).sum() * EGRID.de)
 
 
-def store(prefix, result, energies, target):
-    """Save one SolverResult under prefix_*: posterior, explored points (L, z), clusters, best fit."""
+def store(prefix, result, energies, target, kernel=None):
+    """Save one SolverResult under prefix_*: posterior, explored points (L, z), clusters, best fit.
+    With a kernel the target is the PL and W1 is computed on the PL."""
     s, x = result.samples, result.explored
     L, z = lz_projection(x.means.reshape(-1, 3) * UC_NM)
     keep = np.random.default_rng(0).permutation(len(L))[:30000]        # enough points for the map
@@ -70,9 +82,9 @@ def store(prefix, result, energies, target):
         in_top = np.flatnonzero(s.labels == result.clusters[0].label)
         i = in_top[np.argmin(s.w1[in_top])]
         top = Morphology(means=s.means[i], sigmas=s.sigmas[i], weights=s.weights[i])
-    top_fit = forward(top, GRID, EGRID, BINNING)                         # its p(E): matches the 3D panel
+    top_fit = forward(top, GRID, EGRID, BINNING, kernel)                 # its p(E): matches the 3D panel
     out[f"{prefix}_top_fit_components"] = top_fit.components
-    out[f"{prefix}_top_fit_w1"] = w1(energies, target, top_fit.p)
+    out[f"{prefix}_top_fit_w1"] = w1(energies, target, top_fit.p if kernel is None else top_fit.pl)
     out[f"{prefix}_top_means"], out[f"{prefix}_top_sigmas"] = top.means * UC_NM, top.sigmas * UC_NM
     out[f"{prefix}_top_weights"] = top.weights
     # recovered distribution for the 3D panel, axes ordered as in (L, z): x, y = the two similar
@@ -92,10 +104,17 @@ def store(prefix, result, energies, target):
 # ---- real cube NHB9 (row 1) ------------------------------------------------------------------
 tem = {r["sample_id"]: (float(r["mean(nm)"]), float(r["std(nm)"]))
        for r in csv.DictReader(open("data/confinement_data.csv"), delimiter=";")}
-data = np.loadtxt("data/NHB9_results.csv", delimiter=",", skiprows=1)
+data = np.loadtxt("data/NHB9_results.csv", delimiter=",", skiprows=1)     # Gaussian component (shown only)
 out["real_input_E"], out["real_input_p"], out["real_tem"] = data[:, 0], data[:, 1], np.array(tem["NHB9"])
-real = solve(data[:, 0], data[:, 1], n_max=1, tau=0.010, n_particles=N_PARTICLES)[1]
-store("real", real, data[:, 0], data[:, 1])
+pl_E, pl = load_pl("NHB9")
+kernel, _ = fit_tails(pl_E, pl)
+out["real_pl_E"], out["real_pl"] = pl_E, pl
+out["real_kernel"] = np.array([kernel.sigma0, kernel.w_h, kernel.w_l])
+real = solve(pl_E, pl, n_max=1, tau=0.010, n_particles=N_PARTICLES, kernel=kernel)[1]
+store("real", real, pl_E, pl, kernel)
+image = Image.open("data/tem/NH_6_501 nm_012.tif")                       # NHB9 (PL peak 501 nm)
+out["real_tem_image"] = np.array(image.crop((300, 560, 600, 860)), dtype=np.uint8)     # 300 x 300 px
+out["real_tem_nm_per_px"] = 1e7 / float(image.tag_v2[282])               # resolution in px/cm
 top = Morphology(means=out["real_top_means"] / UC_NM, sigmas=out["real_top_sigmas"] / UC_NM)  # edges as TEM sees them
 rng = np.random.default_rng(1)
 edges = rng.normal(top.means[0], top.sigmas[0], size=(20000, 3)).ravel()
@@ -172,8 +191,8 @@ for kind, sizes in (("cube", [4, 5, 6, 8, 10, 12, 15, 20]), ("plate", [4, 5, 6, 
 # ---- five real cubes: solver vs TEM ----------------------------------------------------------
 rows = []
 for sample, (mean_nm, std_nm) in sorted(tem.items(), key=lambda s: s[1][0]):
-    d = np.loadtxt(f"data/{sample}_results.csv", delimiter=",", skiprows=1)
-    r = solve(d[:, 0], d[:, 1], n_max=1, tau=0.010, n_particles=N_PARTICLES)[1]
+    pl_E, pl = load_pl(sample)
+    r = solve(pl_E, pl, n_max=1, tau=0.010, n_particles=N_PARTICLES, kernel=fit_tails(pl_E, pl)[0])[1]
     c = r.clusters[0]
     edges = np.exp(np.log(r.samples.means[r.samples.labels == c.label, 0] * UC_NM).mean(1))
     rows.append([mean_nm, std_nm, *np.percentile(edges, [16, 50, 84])])
