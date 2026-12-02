@@ -113,7 +113,7 @@ out["real_kernel"] = np.array([kernel.sigma0, kernel.w_h, kernel.w_l])
 real = solve(pl_E, pl, n_max=1, tau=0.010, n_particles=N_PARTICLES, kernel=kernel)[1]
 store("real", real, pl_E, pl, kernel)
 image = Image.open("data/tem/NH_6_501 nm_012.tif")                       # NHB9 (PL peak 501 nm)
-out["real_tem_image"] = np.array(image.crop((300, 560, 600, 860)), dtype=np.uint8)     # 300 x 300 px
+out["real_tem_image"] = np.array(image.crop((380, 300, 980, 900)), dtype=np.uint8)     # 600 x 600 px, 260 nm
 out["real_tem_nm_per_px"] = 1e7 / float(image.tag_v2[282])               # resolution in px/cm
 top = Morphology(means=out["real_top_means"] / UC_NM, sigmas=out["real_top_sigmas"] / UC_NM)  # edges as TEM sees them
 rng = np.random.default_rng(1)
